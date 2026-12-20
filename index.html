@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>انتخاب پروژه درس پایگاه داده پیشرفته</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef2f6;--card:#fff;--ink:#14213d;--mute:#5b6678;--line:#d5dce6;--accent:#1d4ed8;--ok:#0f766e;--taken:#9aa5b5}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1520;--card:#18212f;--ink:#e8edf5;--mute:#9aa7bb;--line:#2a3649;--accent:#6c9bff;--ok:#4fd1c0;--taken:#5a6679}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Vazirmatn,Tahoma,sans-serif;line-height:1.8}
+main{max-width:1100px;margin:0 auto;padding:24px 16px 48px;display:grid;gap:20px;grid-template-columns:3fr 2fr}
+@media(max-width:820px){main{grid-template-columns:1fr}}
+h1{grid-column:1/-1;margin:0;font-size:1.5rem;font-weight:800}
+h2{margin:0 0 10px;font-size:1.05rem}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+input[type=text]{flex:1;min-width:180px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit;font:inherit}
+button{font:inherit;padding:8px 16px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
+button.ghost{background:transparent;color:var(--accent)}
+button:disabled{opacity:.4;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#list{max-height:62vh;overflow:auto;border-top:1px solid var(--line)}
+#list label{display:flex;gap:10px;padding:9px 6px;border-bottom:1px solid var(--line);cursor:pointer}
+#list label:hover{background:color-mix(in srgb,var(--accent) 8%,transparent)}
+#list input{accent-color:var(--accent);margin-top:7px;flex:none}
+#list label.on{background:color-mix(in srgb,var(--accent) 14%,transparent)}
+#list b{color:var(--mute);font-weight:600;min-width:2ch}
+#done{margin:0;padding:0;list-style:none;max-height:62vh;overflow:auto}
+#done li{padding:8px 0;border-bottom:1px solid var(--line);font-size:.92rem}
+#msg{min-height:1.6em;margin:8px 0 0;color:var(--mute)}
+#msg.err{color:#d33}
+#lock{display:none;padding:10px 12px;margin-bottom:12px;border-radius:6px;background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}
+dialog{border:1px solid var(--line);border-radius:12px;padding:20px;background:var(--card);color:var(--ink);width:min(460px,92vw)}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+.row{display:flex;gap:12px;justify-content:center;min-height:48px;margin-top:14px}
+.row button{min-width:90px;transition:left .15s,top .15s}
+.row button.fly{position:fixed;z-index:10}
+#cd{color:var(--mute);font-size:.85rem;margin:6px 0 0}
+</style>
+</head>
+<body>
+<main>
+  <h1>انتخاب پروژه درس پایگاه داده پیشرفته</h1>
+
+  <section>
+    <div id="lock"></div>
+    <div class="bar">
+      <button id="rnd" class="ghost" type="button">انتخاب تصادفی پروژه</button>
+    </div>
+    <h2>پروژه‌های انتخاب‌نشده (<span id="cnt">0</span>)</h2>
+    <div id="list" role="radiogroup" aria-label="پروژه‌ها"></div>
+    <div class="bar" style="margin:12px 0 0">
+      <button id="ok" type="button" disabled>تایید پروژه</button>
+      <span id="msg" role="status"></span>
+    </div>
+  </section>
+
+  <section>
+    <h2>پروژه‌های انتخاب‌شده (<span id="cnt2">0</span>)</h2>
+    <ul id="done"></ul>
+  </section>
+</main>
+
+<dialog id="dlg">
+  <strong>آیا مطمئن هستید می‌خواهید این پروژه را بردارید؟</strong>
+  <p id="dlgTxt" style="color:var(--mute);margin:6px 0 0"></p>
+  <div class="row">
+    <button id="yes" type="button">بله</button>
+    <button id="no" class="ghost" type="button">خیر</button>
+  </div>
+  <p id="cd"></p>
+</dialog>
+
+<script>
+/* ===================== تنظیمات ===================== */
+const API_URL = "https://advanced-db-api.hayyan71.workers.dev";
+const DODGE_SECONDS = 10;
+const COOKIE = "adb_project_pick";
+const CLIENT_KEY = "adb_project_client_id";
+
+function getClientId(){
+  let id = localStorage.getItem(CLIENT_KEY);
+  if(!id){
+    id = crypto.randomUUID();
+    localStorage.setItem(CLIENT_KEY, id);
+  }
+  return id;
+}
+
+const PROJECTS = [
+"بررسی روش‌های نوین مدیریت تراکنش در پایگاه داده‌های توزیع‌شده",
+"بهینه‌سازی اجرای تراکنش‌ها در پایگاه داده‌های توزیع‌شده با استفاده از پروتکل‌های تراکنش خوش‌بینانه و قطعی",
+"بررسی چالش‌های تراکنش‌های چندسطحی و چندپایگاهی در معماری‌های ابری",
+"مدیریت تراکنش در پایگاه داده‌های ترکیبی تراکنشی و تحلیلی (HTAP)",
+"بررسی مدل‌های تراکنش در سیستم‌های پردازش جریان داده",
+"بررسی مدل دوام تدریجی تراکنش‌ها و تأثیر آن بر کارایی پایگاه داده",
+"بهینه‌سازی زمان‌بندی تراکنش‌ها با هدف افزایش توان عملیاتی سیستم",
+"شناسایی و تحلیل خطاهای پیاده‌سازی تراکنش‌ها در سیستم‌های مدیریت پایگاه داده",
+"بررسی تراکنش‌های توزیع‌شده در معماری‌های چندمرکزی و جغرافیایی",
+"بررسی تأثیر پردازش درون‌حافظه‌ای بر عملکرد سیستم‌های پردازش تراکنش",
+"مقایسه و تحلیل روش‌های کنترل همروندی در پایگاه داده‌های توزیع‌شده",
+"بررسی ایمنی استفاده از سطح جداسازی Read Committed در اجرای تراکنش‌ها",
+"تخصیص پویا و ترکیبی سطوح جداسازی برای افزایش کارایی تراکنش‌ها",
+"استفاده از الگوریتم‌های یادگیری و سازگاری پویا برای کنترل همروندی",
+"بررسی کنترل همروندی قطعی در سیستم‌های پایگاه داده چند‌هسته‌ای",
+"بررسی روش‌های تشخیص و اعتبارسنجی سریال‌پذیری در زمان‌بندی تراکنش‌ها",
+"بررسی روش‌های کنترل همروندی مبتنی بر نسخه‌های متعدد داده (MVCC)",
+"تحلیل و مقایسه روش‌های جلوگیری از تداخل تراکنش‌ها در محیط‌های با رقابت بالا",
+"بررسی روش‌های حفظ سریال‌پذیری با استفاده از سطوح جداسازی ترکیبی",
+"کنترل همروندی در تراکنش‌های دارای دسترسی همزمان به داده‌های مشترک در محیط‌های توزیع‌شده",
+"بررسی روش‌های نوین بازیابی پایگاه داده‌های حافظه اصلی پس از خرابی سیستم",
+"طراحی و ارزیابی روش‌های بازیابی سریع با استفاده از Checkpoint سازگار در سطح رکورد",
+"بهینه‌سازی ثبت وقایع پایگاه داده با استفاده از ثبت اطلاعات در لایه شبکه",
+"بررسی روش‌های ثبت وقایع غیرمتمرکز با استفاده از حافظه غیرفرار",
+"بررسی رابطه بین ساختار ثبت وقایع و سرعت بازیابی در درخت‌های B+",
+"بررسی ثبت وقایع تکرارشونده و تحمل خرابی در پایگاه داده‌های توزیع‌شده",
+"بازیابی پایگاه داده در نقطه زمانی مشخص و بهینه‌سازی بازیابی در محیط‌های ابری",
+"استفاده از ثبت و بازاجرای تراکنش‌ها برای بازیابی وضعیت پایگاه داده و تحلیل خطاها",
+"بازیابی دقیق پایگاه داده پس از حملات سایبری بدون از دست دادن تراکنش‌های معتبر کاربران",
+"بررسی روش‌های بازیابی اطلاعات و شواهد دیجیتال در پایگاه داده‌های رابطه‌ای",
+"بهینه‌سازی هوشمند پرس‌وجو با استفاده از یادگیری ماشین",
+"کاربرد یادگیری عمیق در بهینه‌سازی اجرای پرس‌وجوهای پایگاه داده",
+"بهینه‌سازی پرس‌وجو بر اساس وابستگی‌های داده‌ای و محدودیت‌های معنایی",
+"بهینه‌سازی طرح اجرای پرس‌وجو با استفاده از الگوریتم‌های یادگیری و محدودیت‌های ساختاری",
+"پردازش تطبیقی پرس‌وجو در سیستم‌های مدیریت پایگاه داده",
+"استفاده از مدل‌های یادگیری ماشین برای تخمین تعداد رکوردهای خروجی پرس‌وجو",
+"بهینه‌سازی ترتیب اجرای عملیات اتصال در پرس‌وجوهای پیچیده",
+"بهینه‌سازی پرس‌وجو با استفاده از مدل‌های زبانی بزرگ (LLM)",
+"بررسی تطبیقی معماری و مدل‌های مختلف پایگاه داده NoSQL",
+"بررسی پایگاه داده‌های چندمدلی و چالش‌های مدیریت داده‌های ناهمگون",
+"بررسی مقیاس‌پذیری و توزیع داده در پایگاه داده‌های سندگرا",
+"مقایسه پایگاه داده‌های کلید-مقدار، ستونی و سندگرا از نظر کارایی و مقیاس‌پذیری",
+"بررسی پایگاه داده‌های برداری و نقش آن‌ها در بازیابی اطلاعات مبتنی بر شباهت",
+"مقایسه معماری پایگاه داده‌های رابطه‌ای و غیررابطه‌ای در پردازش داده‌های حجیم",
+"بررسی راهبردهای تکثیر داده در سیستم‌های پایگاه داده ابری",
+"بررسی رابطه میان سازگاری داده و کارایی در پایگاه داده‌های توزیع‌شده",
+"تحلیل تأثیر سطوح سازگاری بر کارایی پایگاه داده‌های NoSQL در محیط‌های ابری",
+"بررسی سازگاری علّی در پایگاه داده‌های جغرافیایی تکثیرشده",
+"استفاده از انواع داده تکثیرشده بدون تعارض برای همگام‌سازی داده‌ها (CRDTs)",
+"بررسی الگوریتم‌های اجماع و نقش آن‌ها در تکثیر ایمن داده‌ها",
+"بررسی روش‌های مدیریت نسخه‌های متعدد داده در پایگاه داده‌ها (MVCC)",
+"بررسی مدیریت نسخه‌های داده و ارتباط آن با سیستم‌های کنترل نسخه مانند Git",
+"تخصیص پویا سطوح جداسازی تراکنش‌ها در پایگاه داده‌های چندنسخه‌ای",
+"بررسی چالش‌های سازگاری نسخه‌ها در پایگاه داده‌های توزیع‌شده و چندمرکزی",
+"نمایه‌های یادگیرنده و جایگزینی ساختارهای سنتی نمایه‌سازی با مدل‌های یادگیری ماشین",
+"بررسی و مقایسه نمایه‌های یادگیرنده چندبعدی با ساختارهای سنتی مانند KD-tree و R-tree",
+"تنظیم خودکار نمایه‌ها با استفاده از یادگیری ماشین و تحلیل بار کاری",
+"تقسیم‌بندی داده‌ها برای افزایش کارایی و مقیاس‌پذیری پایگاه داده‌های توزیع‌شده",
+"بررسی روش‌های نمایه‌سازی و جست‌وجوی داده‌های چندبعدی در پایگاه داده‌های مدرن",
+"مقایسه روش‌های نمایه‌سازی داده‌های چندبعدی"
+];
+
+/* ===================== ارتباط با Cloudflare Worker ===================== */
+const store = {
+  async list() {
+    const response = await fetch(`${API_URL}/api/selected?client_id=${encodeURIComponent(getClientId())}`, {
+      method: "GET",
+      cache: "no-store"
+    });
+    if (!response.ok) throw new Error("fetch_failed");
+    return await response.json();
+  },
+
+  async claim(id) {
+    const response = await fetch(`${API_URL}/api/claim`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ project_id: id, client_id: getClientId() })
+    });
+
+    if (response.status === 409) return false;
+    if (response.status === 403) throw new Error("selection_closed");
+    if (!response.ok) throw new Error("claim_failed");
+    return true;
+  }
+};
+
+/* ===================== ابزارها ===================== */
+const $ = s => document.querySelector(s);
+const fa = n => String(n).replace(/\d/g, d => "۰۱۲۳۴۵۶۷۸۹"[d]);
+const getCookie = () => (document.cookie.match(new RegExp("(?:^|;\\s*)"+COOKIE+"=(\\d+)(?:;|$)"))||[])[1];
+const setCookie = id => document.cookie = `${COOKIE}=${id};max-age=31536000;path=/;SameSite=Lax;Secure`;
+const say = (t, err) => { const m=$("#msg"); m.textContent=t; m.className=err?"err":""; };
+
+let taken = {};
+let chosen = null;
+let selectionEnabled = true;
+
+/* ===================== نمایش ===================== */
+function render(){
+  const mine = getCookie();
+  const list = $("#list");
+  list.textContent = "";
+  let free = 0;
+
+  PROJECTS.forEach((title, i) => {
+    const id = i+1;
+    if(taken[id]) return;
+    free++;
+
+    const l = document.createElement("label");
+    l.className = id===chosen ? "on" : "";
+
+    const r = document.createElement("input");
+    r.type = "radio";
+    r.name = "p";
+    r.value = id;
+    r.checked = id===chosen;
+    r.disabled = !!mine || !selectionEnabled;
+    r.onchange = () => { chosen=id; render(); };
+
+    const n = document.createElement("b");
+    n.textContent = fa(id)+".";
+    const t = document.createElement("span");
+    t.textContent = title;
+
+    l.append(r,n,t);
+    list.append(l);
+  });
+
+  $("#cnt").textContent = fa(free);
+
+  const done = $("#done");
+  done.textContent = "";
+  const ids = Object.keys(taken).map(Number).sort((a,b)=>a-b);
+
+  ids.forEach(id => {
+    const li = document.createElement("li");
+    li.textContent = `${fa(id)}. ${PROJECTS[id-1]}`;
+    done.append(li);
+  });
+
+  $("#cnt2").textContent = fa(ids.length);
+  $("#ok").disabled = !chosen || !!mine || !selectionEnabled;
+  $("#rnd").disabled = !!mine || !selectionEnabled;
+
+  const lock = $("#lock");
+  if(mine){
+    lock.style.display = "block";
+    lock.textContent = `شما قبلاً پروژه شماره ${fa(mine)} را انتخاب کرده‌اید و امکان انتخاب مجدد ندارید.`;
+  } else if(!selectionEnabled){
+    lock.style.display = "block";
+    lock.textContent = "مهلت انتخاب پروژه به پایان رسیده و ثبت انتخاب جدید غیرفعال است.";
+  } else {
+    lock.style.display = "none";
+    lock.textContent = "";
+  }
+}
+
+async function refresh(){
+  try{
+    const data = await store.list();
+    const ids = Array.isArray(data.selected_projects) ? data.selected_projects : [];
+
+    taken = {};
+    ids.forEach(id => {
+      if(Number.isInteger(id) && id >= 1 && id <= PROJECTS.length) {
+        taken[id] = {name:null};
+      }
+    });
+
+    selectionEnabled = data.selection_enabled === true;
+
+    if(Number.isInteger(data.my_project_id) && data.my_project_id >= 1 && data.my_project_id <= PROJECTS.length){
+      setCookie(data.my_project_id);
+    }
+
+    if(chosen && taken[chosen]){
+      chosen = null;
+      say("پروژه‌ی انتخابی شما توسط فرد دیگری برداشته شد.", true);
+    }
+
+    render();
+  }catch{
+    say("خطا در دریافت فهرست از سرور؛ اتصال اینترنت را بررسی کنید.", true);
+  }
+}
+
+/* ===================== انتخاب تصادفی ===================== */
+$("#rnd").onclick = () => {
+  if(!selectionEnabled) return say("انتخاب پروژه‌ها در حال حاضر بسته است.", true);
+
+  const free = PROJECTS.map((_,i)=>i+1).filter(id => !taken[id]);
+  if(!free.length) return say("پروژه‌ای باقی نمانده است.", true);
+
+  chosen = free[Math.floor(Math.random()*free.length)];
+  render();
+  say("پروژه‌ی تصادفی علامت خورد؛ می‌توانید دوباره تصادفی انتخاب کنید یا تایید بزنید.");
+  document.querySelector("#list label.on")?.scrollIntoView({block:"center",behavior:"smooth"});
+};
+
+/* ===================== پنجره‌ی تایید با دکمه‌های فراری ===================== */
+const dlg=$("#dlg"), yes=$("#yes"), no=$("#no");
+let dodging=false, timer=null;
+
+function flee(b){
+  const m=12, w=innerWidth-b.offsetWidth-2*m, h=innerHeight-b.offsetHeight-2*m;
+  b.style.left=(m+Math.random()*Math.max(w,0))+"px";
+  b.style.top=(m+Math.random()*Math.max(h,0))+"px";
+}
+function startDodge(){
+  dodging=true;
+  const rects=[yes,no].map(b=>b.getBoundingClientRect());
+  [yes,no].forEach((b,i)=>{ b.style.left=rects[i].left+"px"; b.style.top=rects[i].top+"px"; b.classList.add("fly"); });
+}
+function stopDodge(){
+  dodging=false;
+  [yes,no].forEach(b=>{ b.classList.remove("fly"); b.style.left=b.style.top=""; });
+}
+document.addEventListener("pointermove", e => {
+  if(!dodging) return;
+  [yes,no].forEach(b => {
+    const r=b.getBoundingClientRect();
+    if(Math.hypot(e.clientX-(r.left+r.width/2), e.clientY-(r.top+r.height/2))<90) flee(b);
+  });
+});
+[yes,no].forEach(b => {
+  b.addEventListener("pointerdown", e => { if(dodging){ e.preventDefault(); flee(b); } });
+  b.addEventListener("click", e => { if(dodging){ e.preventDefault(); flee(b); } });
+});
+
+$("#ok").onclick = () => {
+  if(!selectionEnabled) return say("انتخاب پروژه‌ها در حال حاضر بسته است.", true);
+  if(!chosen) return;
+
+  $("#dlgTxt").textContent = `${fa(chosen)}. ${PROJECTS[chosen-1]}`;
+  dlg.showModal();
+
+  let left = DODGE_SECONDS;
+  startDodge();
+
+  const tick = () => {
+    $("#cd").textContent = left>0 ? `دکمه‌ها تا ${fa(left)} ثانیه‌ی دیگر فعال می‌شوند…` : "";
+    if(left--<=0){ stopDodge(); return; }
+    timer = setTimeout(tick, 1000);
+  };
+  tick();
+};
+
+dlg.addEventListener("close", () => { clearTimeout(timer); stopDodge(); });
+dlg.addEventListener("cancel", e => { if(dodging) e.preventDefault(); });
+
+no.onclick = () => { if(!dodging) dlg.close(); };
+
+yes.onclick = async () => {
+  if(dodging) return;
+  dlg.close();
+
+  const selectedId = chosen;
+  if(!selectedId) return;
+
+  try{
+    const ok = await store.claim(selectedId);
+
+    if(!ok){
+      say("این پروژه همین الان توسط فرد دیگری برداشته شد.", true);
+      chosen = null;
+      return refresh();
+    }
+
+    setCookie(selectedId);
+    say("پروژه با موفقیت ثبت شد.");
+    chosen = null;
+    await refresh();
+  }catch(error){
+    if(error.message === "selection_closed"){
+      selectionEnabled = false;
+      chosen = null;
+      render();
+      say("مهلت انتخاب پروژه به پایان رسیده و ثبت انتخاب جدید غیرفعال است.", true);
+    } else {
+      say("ثبت انجام نشد؛ اتصال را بررسی کنید.", true);
+    }
+  }
+};
+
+refresh();
+setInterval(refresh, 15000);
+</script>
+</body>
+</html>
